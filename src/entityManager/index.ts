@@ -50,7 +50,8 @@ class EntityManager {
     read = async <T extends ObjectLiteral>(
         entityClass: EntityTarget<T>,
         pagination: PaginationSettings = DEFAULT_PAGINATION,
-        filters: Filters = DEFAULT_FILTERS
+        filters: Filters = DEFAULT_FILTERS,
+        useAutoCount: boolean = false
     ) => {
         this.checkConnection()
 
@@ -68,12 +69,14 @@ class EntityManager {
             order: orderObject ? orderObject : undefined
         })
 
-        // result.count = await repository!.count({
-        //     skip: pagination.pageIndex * pagination.pageSize,
-        //     take: pagination.pageSize,
-        //     where: whereObject ? whereObject : undefined,
-        //     order: orderObject ? orderObject : undefined
-        // })
+        if (useAutoCount) {
+            result.count = await repository!.count({
+                skip: pagination.pageIndex * pagination.pageSize,
+                take: pagination.pageSize,
+                where: whereObject ? whereObject : undefined,
+                order: orderObject ? orderObject : undefined
+            })
+        }
 
         return result
     }
@@ -97,31 +100,43 @@ class EntityManager {
         return result
     }
 
-    create = async <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entity: any) => {
+    create = async <T extends ObjectLiteral>(
+        entityClass: EntityTarget<T>,
+        entity: any,
+        useAutoCount: boolean = false
+    ) => {
         this.checkConnection()
 
         const repository = this.connection?.getRepository(entityClass)
         let result: CreateResult<T> = {
             entity: await repository!.save(entity),
-            count: -1 //await repository!.count()
+            count: useAutoCount ? await repository!.count() : -1
         }
 
         return result
     }
 
-    createEntities = async <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entities: Array<any>) => {
+    createEntities = async <T extends ObjectLiteral>(
+        entityClass: EntityTarget<T>,
+        entities: Array<any>,
+        useAutoCount: boolean = false
+    ) => {
         this.checkConnection()
 
         const repository = this.connection?.getRepository(entityClass)
         let result: CreateManyResult<T> = {
             entities: await repository!.save(entities),
-            count: -1 //await repository!.count()
+            count: useAutoCount ? await repository!.count() : -1
         }
 
         return result
     }
 
-    deleteEntities = async <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entities: Array<T> = []) => {
+    deleteEntities = async <T extends ObjectLiteral>(
+        entityClass: EntityTarget<T>,
+        entities: Array<T> = [],
+        useAutoCount: boolean = false
+    ) => {
         this.checkConnection()
 
         const repository = this.connection?.getRepository(entityClass)
@@ -132,7 +147,9 @@ class EntityManager {
 
         await repository!.remove(entities as any)
 
-        // result.count = await repository!.count()
+        if (useAutoCount) {
+            result.count = await repository!.count()
+        }
 
         return result
     }
@@ -168,3 +185,4 @@ class EntityManager {
 const entityManager = new EntityManager()
 
 export default entityManager
+export { EntityManager }
