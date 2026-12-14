@@ -118,7 +118,7 @@ class EntityManager {
 
     /**
      * Insert entity including explicit PrimaryGeneratedColumn id.
-     * Uses InsertQueryBuilder with an explicit column list so Postgres does not drop id.
+     * Uses a metadata-driven SQL INSERT so drivers do not drop generated PKs.
      */
     rawCreate = async <T extends ObjectLiteral>(
         entityClass: EntityTarget<T>,
@@ -129,12 +129,11 @@ class EntityManager {
 
         const connection = this.connection!
         const metadata = connection.getMetadata(entityClass)
+        const escape = (name: string) => connection.driver.escape(name)
 
-        const propertyPaths: string[] = []
-        const values: ObjectLiteral = {}
-
+        const columns: Array<{ column: (typeof metadata.columns)[number]; value: any }> = []
         for (const column of metadata.columns) {
-            if (!column.isInsert || column.isVirtual || column.isDiscriminator) {
+            if (column.isVirtual || column.isDiscriminator) {
                 continue
             }
 
@@ -143,21 +142,22 @@ class EntityManager {
                 continue
             }
 
-            propertyPaths.push(column.propertyPath)
-            column.setEntityValue(values, value)
+            columns.push({ column, value })
         }
 
-        if (!propertyPaths.length) {
+        if (!columns.length) {
             throw `EntityManager.rawCreate: no insertable values for ${metadata.name}`
         }
 
-        await connection.manager
-            .createQueryBuilder()
-            .insert()
-            .into(entityClass, propertyPaths)
-            .values(values as any)
-            .updateEntity(false)
-            .execute()
+        const tableName = metadata.tablePath.split(".").map(escape).join(".")
+        const columnSql = columns.map(({ column }) => escape(column.databaseName)).join(', ')
+        const params = columns.map(({ column, value }) => connection.driver.preparePersistentValue(value, column))
+        const placeholders = params.map((_, index) => connection.driver.createParameter(`p${index}`, index)).join(', ')
+
+        await connection.query(
+            `INSERT INTO ${tableName} (${columnSql}) VALUES (${placeholders})`,
+            params
+        )
 
         const repository = connection.getRepository(entityClass)
         const idColumn = metadata.columns.find((column) => column.isPrimary)
@@ -178,6 +178,7 @@ class EntityManager {
 
         return result
     }
+
 
     /**
      * Sync Postgres sequence for a primary generated column (default: id)

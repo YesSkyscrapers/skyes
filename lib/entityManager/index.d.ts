@@ -11,7 +11,7 @@ declare class EntityManager {
     create: <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entity: any, useAutoCount?: boolean) => Promise<CreateResult<T>>;
     /**
      * Insert entity including explicit PrimaryGeneratedColumn id.
-     * Uses InsertQueryBuilder with an explicit column list so Postgres does not drop id.
+     * Uses a metadata-driven SQL INSERT so drivers do not drop generated PKs.
      */
     rawCreate: <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entity: any, useAutoCount?: boolean) => Promise<CreateResult<T>>;
     /**
