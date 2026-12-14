@@ -62,19 +62,21 @@ class EntityManager {
         }
 
         const { whereObject, orderObject } = mapFilters(filters)
+        const order =
+            orderObject && Object.keys(orderObject).length > 0 ? orderObject : { id: 'ASC' }
+
         result.data = await repository!.find({
             skip: pagination.pageIndex * pagination.pageSize,
             take: pagination.pageSize,
             where: whereObject ? whereObject : undefined,
-            order: orderObject ? orderObject : undefined
+            order
         })
 
         if (useAutoCount) {
             result.count = await repository!.count({
                 skip: pagination.pageIndex * pagination.pageSize,
                 take: pagination.pageSize,
-                where: whereObject ? whereObject : undefined,
-                order: orderObject ? orderObject : undefined
+                where: whereObject ? whereObject : undefined
             })
         }
 
