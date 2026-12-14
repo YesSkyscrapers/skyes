@@ -1,5 +1,5 @@
 import { Connection, ConnectionOptions, EntityTarget, ObjectLiteral, createConnection } from 'typeorm'
-import { mapFilters } from './tools'
+import { mapFilters, FilterTypes } from './tools'
 import {
     CountResult,
     CreateManyResult,
@@ -114,6 +114,117 @@ class EntityManager {
         }
 
         return result
+    }
+
+    /**
+     * Insert entity including explicit PrimaryGeneratedColumn id.
+     * Uses InsertQueryBuilder with an explicit column list so Postgres does not drop id.
+     */
+    rawCreate = async <T extends ObjectLiteral>(
+        entityClass: EntityTarget<T>,
+        entity: any,
+        useAutoCount: boolean = false
+    ) => {
+        this.checkConnection()
+
+        const connection = this.connection!
+        const metadata = connection.getMetadata(entityClass)
+
+        const propertyPaths: string[] = []
+        const values: ObjectLiteral = {}
+
+        for (const column of metadata.columns) {
+            if (!column.isInsert || column.isVirtual || column.isDiscriminator) {
+                continue
+            }
+
+            const value = column.getEntityValue(entity)
+            if (value === undefined) {
+                continue
+            }
+
+            propertyPaths.push(column.propertyPath)
+            column.setEntityValue(values, value)
+        }
+
+        if (!propertyPaths.length) {
+            throw `EntityManager.rawCreate: no insertable values for ${metadata.name}`
+        }
+
+        await connection.manager
+            .createQueryBuilder()
+            .insert()
+            .into(entityClass, propertyPaths)
+            .values(values as any)
+            .updateEntity(false)
+            .execute()
+
+        const repository = connection.getRepository(entityClass)
+        const idColumn = metadata.columns.find((column) => column.isPrimary)
+        const idValue = idColumn ? idColumn.getEntityValue(entity) : undefined
+
+        let created = entity as T
+        if (idValue !== undefined && idColumn) {
+            const found = await repository.findOne({ where: { [idColumn.propertyName]: idValue } as any })
+            if (found) {
+                created = found
+            }
+        }
+
+        let result: CreateResult<T> = {
+            entity: created,
+            count: useAutoCount ? await repository.count() : -1
+        }
+
+        return result
+    }
+
+    /**
+     * Sync Postgres sequence for a primary generated column (default: id)
+     * to at least MAX(column), or to an explicit value when provided.
+     */
+    setVal = async <T extends ObjectLiteral>(
+        entityClass: EntityTarget<T>,
+        value?: number,
+        columnName: string = 'id'
+    ) => {
+        this.checkConnection()
+
+        const connection = this.connection!
+        if (connection.options.type !== 'postgres') {
+            throw `EntityManager.setVal is supported only for postgres (got ${connection.options.type})`
+        }
+
+        const metadata = connection.getMetadata(entityClass)
+        const column =
+            metadata.columns.find((item) => item.propertyName === columnName) ||
+            metadata.columns.find((item) => item.databaseName === columnName)
+
+        if (!column) {
+            throw `EntityManager.setVal: column "${columnName}" not found on ${metadata.name}`
+        }
+
+        const sequenceRows: Array<{ seq: string | null }> = await connection.query(
+            `SELECT pg_get_serial_sequence($1, $2) AS seq`,
+            [metadata.tableName, column.databaseName]
+        )
+        const sequenceName = sequenceRows?.[0]?.seq
+        if (!sequenceName) {
+            throw `EntityManager.setVal: no serial sequence for ${metadata.tableName}.${column.databaseName}`
+        }
+
+        let nextValue = value
+        if (nextValue === undefined) {
+            const last = await this.read(entityClass, { pageIndex: 0, pageSize: 1 }, [
+                { key: column.propertyName, type: FilterTypes.ORDER, value: 'DESC' }
+            ])
+            const row = last.data[0] as ObjectLiteral | undefined
+            nextValue = row ? Number(row[column.propertyName]) : 1
+        }
+
+        await connection.query(`SELECT setval($1::regclass, $2, true)`, [sequenceName, nextValue])
+
+        return { sequenceName, value: nextValue }
     }
 
     createEntities = async <T extends ObjectLiteral>(
