@@ -217,17 +217,24 @@ class EntityManager {
         }
 
         let nextValue = value
+        let isCalled = true
         if (nextValue === undefined) {
             const last = await this.read(entityClass, { pageIndex: 0, pageSize: 1 }, [
                 { key: column.propertyName, type: FilterTypes.ORDER, value: 'DESC' }
             ])
             const row = last.data[0] as ObjectLiteral | undefined
-            nextValue = row ? Number(row[column.propertyName]) : 1
+            if (row) {
+                nextValue = Number(row[column.propertyName])
+                isCalled = true // next nextval() => max + 1
+            } else {
+                nextValue = 1
+                isCalled = false // empty table: next nextval() => 1
+            }
         }
 
-        await connection.query(`SELECT setval($1::regclass, $2, true)`, [sequenceName, nextValue])
+        await connection.query(`SELECT setval($1::regclass, $2, $3)`, [sequenceName, nextValue, isCalled])
 
-        return { sequenceName, value: nextValue }
+        return { sequenceName, value: nextValue, isCalled }
     }
 
     createEntities = async <T extends ObjectLiteral>(

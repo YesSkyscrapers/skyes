@@ -21,6 +21,7 @@ declare class EntityManager {
     setVal: <T extends ObjectLiteral>(entityClass: EntityTarget<T>, value?: number, columnName?: string) => Promise<{
         sequenceName: string;
         value: number;
+        isCalled: boolean;
     }>;
     createEntities: <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entities: Array<any>, useAutoCount?: boolean) => Promise<CreateManyResult<T>>;
     deleteEntities: <T extends ObjectLiteral>(entityClass: EntityTarget<T>, entities?: T[], useAutoCount?: boolean) => Promise<CountResult>;
